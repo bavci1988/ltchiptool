@@ -60,6 +60,10 @@ class BK72XXFlash(SocInterface, ABC):
     def _is_bk7236(self) -> bool:
         return BK7236_CHIP_TYPE is not None and self.bk.chip_type == BK7236_CHIP_TYPE
 
+    def _chip_type_confirmed(self) -> bool:
+        # bk7231tools with tuya-cloudcutter/bk7231tools#36 tells whether the chip type is only a guess
+        return getattr(self.bk, "chip_type_confirmed", True)
+
     def flash_get_features(self) -> FlashFeatures:
         return FlashFeatures()
 
@@ -130,7 +134,8 @@ class BK72XXFlash(SocInterface, ABC):
             ("Protocol Type", self.bk.protocol_type.name),
             (
                 "Chip Type",
-                self.bk.chip_type and self.bk.chip_type.name or "Unrecognized",
+                (self.bk.chip_type and self.bk.chip_type.name or "Unrecognized")
+                + ("" if self._chip_type_confirmed() else " (not confirmed)"),
             ),
             (
                 "Bootloader Type",
@@ -326,6 +331,12 @@ class BK72XXFlash(SocInterface, ABC):
 
         # connect to chip
         self.flash_connect()
+        if not self._chip_type_confirmed():
+            warning(
+                f"Chip type {self.bk.chip_type and self.bk.chip_type.name} is not"
+                f" confirmed (unknown bootloader) - make sure the firmware is"
+                f" built for this chip"
+            )
 
         # write blocks to flash
         for offset, data in parts.items():

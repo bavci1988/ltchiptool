@@ -44,11 +44,21 @@ BK72XX_GUIDE = [
 
 SCTRL_EFUSE_CTRL = 0x00800074
 SCTRL_EFUSE_OPTR = 0x00800078
+# BK7236: eFuse block and the clock enable register of the system controller
+BK7236_EFUSE_CTRL = 0x44880010
+BK7236_EFUSE_OPTR = 0x44880014
+BK7236_SYS_CLK_EN = 0x44010030
+BK7236_SYS_CLK_EN_EFUSE = 1 << 7
+# bk7231tools knows BK7236 since tuya-cloudcutter/bk7231tools#36; None with older versions
+BK7236_CHIP_TYPE = getattr(BkChipType, "BK7236", None)
 
 
 class BK72XXFlash(SocInterface, ABC):
     bk: Optional[BK7231Serial] = None
     info: List[Tuple[str, str]] = None
+
+    def _is_bk7236(self) -> bool:
+        return BK7236_CHIP_TYPE is not None and self.bk.chip_type == BK7236_CHIP_TYPE
 
     def flash_get_features(self) -> FlashFeatures:
         return FlashFeatures()
@@ -173,7 +183,14 @@ class BK72XXFlash(SocInterface, ABC):
                 ("Flash Size (detected)", sizeof(flash_size)),
             ]
 
-        if self.bk.check_protocol(BkReadRegCmnd):
+        is_bk7236 = self._is_bk7236()
+        if self.bk.check_protocol(BkReadRegCmnd) and is_bk7236:
+            efuse = gen2bytes(self.flash_read_raw(0, 32, memory=FlashMemoryType.EFUSE))
+            self.info += [
+                ("", ""),
+                ("eFuse", efuse.hex(" ").upper()),
+            ]
+        elif self.bk.check_protocol(BkReadRegCmnd):
             efuse = gen2bytes(self.flash_read_raw(0, 16, memory=FlashMemoryType.EFUSE))
             coeffs = struct.unpack("<IIII", efuse[0:16])
             self.info += [
@@ -223,13 +240,21 @@ class BK72XXFlash(SocInterface, ABC):
                 callback.on_update(4)
             return
         elif memory == FlashMemoryType.EFUSE:
+            efuse_ctrl, efuse_optr = SCTRL_EFUSE_CTRL, SCTRL_EFUSE_OPTR
+            if self._is_bk7236():
+                efuse_ctrl, efuse_optr = BK7236_EFUSE_CTRL, BK7236_EFUSE_OPTR
+                # same register layout, but the eFuse block needs its clock
+                reg = self.bk.register_read(BK7236_SYS_CLK_EN)
+                if not reg & BK7236_SYS_CLK_EN_EFUSE:
+                    reg |= BK7236_SYS_CLK_EN_EFUSE
+                    self.bk.register_write(BK7236_SYS_CLK_EN, reg)
             for addr in range(offset, offset + length):
-                reg = self.bk.register_read(SCTRL_EFUSE_CTRL)
+                reg = self.bk.register_read(efuse_ctrl)
                 reg = (reg & ~0x1F02) | (addr << 8) | 1
-                self.bk.register_write(SCTRL_EFUSE_CTRL, reg)
+                self.bk.register_write(efuse_ctrl, reg)
                 while reg & 1:
-                    reg = self.bk.register_read(SCTRL_EFUSE_CTRL)
-                reg = self.bk.register_read(SCTRL_EFUSE_OPTR)
+                    reg = self.bk.register_read(efuse_ctrl)
+                reg = self.bk.register_read(efuse_optr)
                 if reg & 0x100:
                     yield bytes([reg & 0xFF])
                     callback.on_update(1)

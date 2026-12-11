@@ -254,7 +254,8 @@ class BK72XXBinary(SocInterface, ABC):
         nmap = toolchain.nm(input)
         if "__vector_table" not in nmap:
             raise ValueError("Symbol '__vector_table' not found in the ELF file")
-        app_addr = nmap["__vector_table"] - xip_base
+        # BK7239N: the image starts with a 4 KiB block in front of the vector table
+        app_addr = nmap.get("__app_image_start", nmap["__vector_table"]) - xip_base
         app_offs = to_offset(app_addr)
         app_part_offs, app_part_size, _ = self.board.region("app")
         if app_offs != app_part_offs:

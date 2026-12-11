@@ -49,11 +49,16 @@ BK7236_EFUSE_CTRL = 0x44880010
 BK7236_EFUSE_OPTR = 0x44880014
 BK7236_SYS_CLK_EN = 0x44010030
 BK7236_SYS_CLK_EN_EFUSE = 1 << 7
+# bk7231tools knows BK7236 since tuya-cloudcutter/bk7231tools#36; None with older versions
+BK7236_CHIP_TYPE = getattr(BkChipType, "BK7236", None)
 
 
 class BK72XXFlash(SocInterface, ABC):
     bk: Optional[BK7231Serial] = None
     info: List[Tuple[str, str]] = None
+
+    def _is_bk7236(self) -> bool:
+        return BK7236_CHIP_TYPE is not None and self.bk.chip_type == BK7236_CHIP_TYPE
 
     def flash_get_features(self) -> FlashFeatures:
         return FlashFeatures()
@@ -178,7 +183,7 @@ class BK72XXFlash(SocInterface, ABC):
                 ("Flash Size (detected)", sizeof(flash_size)),
             ]
 
-        is_bk7236 = self.bk.chip_type == BkChipType.BK7236
+        is_bk7236 = self._is_bk7236()
         if self.bk.check_protocol(BkReadRegCmnd) and is_bk7236:
             efuse = gen2bytes(self.flash_read_raw(0, 32, memory=FlashMemoryType.EFUSE))
             self.info += [
@@ -236,7 +241,7 @@ class BK72XXFlash(SocInterface, ABC):
             return
         elif memory == FlashMemoryType.EFUSE:
             efuse_ctrl, efuse_optr = SCTRL_EFUSE_CTRL, SCTRL_EFUSE_OPTR
-            if self.bk.chip_type == BkChipType.BK7236:
+            if self._is_bk7236():
                 efuse_ctrl, efuse_optr = BK7236_EFUSE_CTRL, BK7236_EFUSE_OPTR
                 # same register layout, but the eFuse block needs its clock
                 reg = self.bk.register_read(BK7236_SYS_CLK_EN)

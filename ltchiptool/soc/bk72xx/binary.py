@@ -275,9 +275,21 @@ class BK72XXBinary(SocInterface, ABC):
             public=True,
         )
         # Tuya diff2ya OTA package (used by the BK7236 bootloader)
+        # or an RBL package (used by the BK7239N bootloader)
         ota_format = self.board["build.bkota.format"]
-        if ota_format and ota_format != "diff2ya":
+        if ota_format and ota_format not in ["diff2ya", "rbl"]:
             raise ValueError(f"OTA format '{ota_format}' is not supported on {mcu}")
+        if ota_format == "rbl":
+            ota_offs, ota_size, _ = self.board.region("download")
+            out_ota = FirmwareBinary(
+                location=input,
+                name=f"{mcu}_app",
+                subname="ota",
+                ext="rbl",
+                title="Beken OTA Package",
+                description="For flashing using OTA",
+                public=True,
+            )
         if ota_format == "diff2ya":
             ota_offs, ota_size, _ = self.board.region("download")
             if not self.board["build.bkota.flh_len"]:
@@ -368,6 +380,35 @@ class BK72XXBinary(SocInterface, ABC):
                 )
             out_d2info.graph(2)
             write_d2info(ota_len)
+
+        # write RBL OTA package of the raw app image
+        if ota_format == "rbl":
+            rbl = RBL(
+                name="app",
+                version=datetime.now().strftime("%y.%m.%d"),
+                encryption=str2enum(OTAEncryption, self.board["build.bkota.encryption"])
+                or OTAEncryption.NONE,
+                compression=str2enum(
+                    OTACompression, self.board["build.bkota.compression"]
+                )
+                or OTACompression.NONE,
+            )
+            out_ota.graph(1)
+            with open(fw_bin, "rb") as raw, out_ota.write() as ota:
+                for data in bk.ota_package(
+                    raw,
+                    rbl,
+                    key=self.board["build.bkota.key"],
+                    iv=self.board["build.bkota.iv"],
+                ):
+                    ota.write(data)
+            ota_len = stat(out_ota.path).st_size
+            if ota_len > ota_size:
+                unlink(out_ota.path)
+                unlink(out_crc.path)
+                raise ValueError(
+                    f"OTA image too large: {ota_len} > {ota_size} (0x{ota_size:X})"
+                )
         return out_crc.group()
 
     def detect_file_type(

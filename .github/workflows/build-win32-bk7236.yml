@@ -38,7 +38,7 @@ jobs:
           copy libretiny\platform.json ltchiptool\
           copy libretiny\families.json ltchiptool\
           copy libretiny\boards\*.json ltchiptool\boards\
-          xcopy /S libretiny\boards\_base ltchiptool\boards\
+          xcopy /S /I /Y libretiny\boards\_base ltchiptool\boards\_base
 
       - name: Check BK7236 support before the build
         shell: cmd

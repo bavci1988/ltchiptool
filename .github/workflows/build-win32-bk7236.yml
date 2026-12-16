@@ -43,9 +43,9 @@ jobs:
       - name: Check BK7236 support before the build
         shell: cmd
         run: |
-          ltchiptool --version || exit /b
-          ltchiptool list boards | findstr /C:"T3-U" || exit /b
-          ltchiptool list families | findstr /C:"7236" || exit /b
+          python -m ltchiptool --version || exit /b
+          python -m ltchiptool list boards | findstr /C:"T3-U" || exit /b
+          python -m ltchiptool list families | findstr /C:"7236" || exit /b
           python -c "from bk7231tools.serial.base import BkChipType; print(BkChipType.BK7236)" || exit /b
 
       - name: Build GUI with PyInstaller
